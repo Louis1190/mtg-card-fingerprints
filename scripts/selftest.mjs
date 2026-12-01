@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { listPictures } from "./lib/bulk.mjs";
+import { fetchPictures, pictureFile } from "./lib/pictures.mjs";
+import { SAME_PICTURE_GAP, selfTest } from "./lib/selftest-rows.mjs";
 import { runGates } from "./lib/gates.mjs";
 import { FIXED_M, baseChanged, buildShards, indexOf, packShardRaw, quantize, rowOf, rowsOfRaw } from "./lib/rows.mjs";
 import { readMovedFile } from "./lib/moved.mjs";
@@ -217,18 +219,19 @@ await test("state from the site: a download that fails once is tried again; one 
 	await throwsWith(() => readState({ url: "http://example.test/fp", fetchImpl: site(false, false), pauseMs: 1 }), /https/);
 });
 await test("bulk list: paper only, standard layouts and tokens, one picture per face, repeats and bad entries left out", async () => {
-	const pic = (p) => `https://cards.scryfall.io/small/front/a/b/${p}.jpg?1700000000`;
+	const pic = (p) => `https://cards.scryfall.io/thumb/front/a/b/${p}.webp?1700000000`;
 	const cards = [
-		{ id: "c1", layout: "normal", games: ["paper", "mtgo"], illustration_id: uuid(1), image_uris: { small: pic("one") } },
-		{ id: "c2", layout: "normal", games: ["mtgo"], illustration_id: uuid(2), image_uris: { small: pic("two") } }, // not paper
-		{ id: "c3", layout: "emblem", games: ["paper"], illustration_id: uuid(3), image_uris: { small: pic("three") } }, // an emblem: not a card you hold
-		{ id: "c9", layout: "token", games: ["paper"], illustration_id: uuid(9), image_uris: { small: pic("nine") } }, // a token: a card you hold, its picture is described
-		{ id: "c10", layout: "double_faced_token", games: ["paper"], card_faces: [{ illustration_id: uuid(10), image_uris: { small: pic("ten-a") } }, { illustration_id: uuid(11), image_uris: { small: pic("ten-b") } }] }, // a two-sided token: one picture per face
-		{ id: "c4", layout: "transform", games: ["paper"], card_faces: [{ illustration_id: uuid(4), image_uris: { small: pic("four-a") } }, { illustration_id: uuid(5), image_uris: { small: pic("four-b") } }] },
-		{ id: "c5", layout: "normal", games: ["paper"], illustration_id: uuid(1), image_uris: { small: pic("again") } }, // the same illustration again
-		{ id: "c6", layout: "normal", games: ["paper"], image_uris: { small: pic("six") } }, // no illustration id
-		{ id: "c7", layout: "normal", games: ["paper"], illustration_id: uuid(7), image_uris: { small: "http://evil.example/x.jpg" } }, // not the CDN
-		{ id: "c8", layout: "normal", games: ["paper"], illustration_id: "not-a-uuid", image_uris: { small: pic("eight") } },
+		{ id: "c1", layout: "normal", games: ["paper", "mtgo"], illustration_id: uuid(1), image_uris: { thumb: pic("one") } },
+		{ id: "c2", layout: "normal", games: ["mtgo"], illustration_id: uuid(2), image_uris: { thumb: pic("two") } }, // not paper
+		{ id: "c3", layout: "emblem", games: ["paper"], illustration_id: uuid(3), image_uris: { thumb: pic("three") } }, // an emblem: not a card you hold
+		{ id: "c9", layout: "token", games: ["paper"], illustration_id: uuid(9), image_uris: { thumb: pic("nine") } }, // a token: a card you hold, its picture is described
+		{ id: "c10", layout: "double_faced_token", games: ["paper"], card_faces: [{ illustration_id: uuid(10), image_uris: { thumb: pic("ten-a") } }, { illustration_id: uuid(11), image_uris: { thumb: pic("ten-b") } }] }, // a two-sided token: one picture per face
+		{ id: "c4", layout: "transform", games: ["paper"], card_faces: [{ illustration_id: uuid(4), image_uris: { thumb: pic("four-a") } }, { illustration_id: uuid(5), image_uris: { thumb: pic("four-b") } }] },
+		{ id: "c5", layout: "normal", games: ["paper"], illustration_id: uuid(1), image_uris: { thumb: pic("again") } }, // the same illustration again
+		{ id: "c6", layout: "normal", games: ["paper"], image_uris: { thumb: pic("six") } }, // no illustration id
+		{ id: "c7", layout: "normal", games: ["paper"], illustration_id: uuid(7), image_uris: { thumb: "http://evil.example/x.jpg" } }, // not the CDN
+		{ id: "c8", layout: "normal", games: ["paper"], illustration_id: "not-a-uuid", image_uris: { thumb: pic("eight") } },
+		{ id: "c11", layout: "normal", games: ["paper"], illustration_id: uuid(12), image_uris: { small: "https://cards.scryfall.io/small/front/a/b/eleven.jpg?1" } }, // only the former JPEG: no picture for the job
 	];
 	const file = join(tmp, "bulk.jsonl.gz");
 	writeFileSync(file, gzipSync(cards.map((c) => JSON.stringify(c)).join("\n") + "\n"));
@@ -239,6 +242,43 @@ await test("bulk list: paper only, standard layouts and tokens, one picture per 
 	assert.equal(stats.repeated, 1);
 	assert.equal(stats.badPicture, 1);
 	assert.equal(stats.noIllustration, 2);
+	assert.equal(stats.noPicture, 1);
+});
+
+await test("pictures: a WebP is kept, anything else (a JPEG included) is a picture that could not be had", async () => {
+	const webp = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBP"), Buffer.alloc(600, 1)]);
+	const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(600, 1)]);
+	const answer = (bytes) => ({ ok: true, status: 200, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) });
+	const dir = join(tmp, "pics");
+	const todo = [{ illustration: uuid(1), uri: "webp" }, { illustration: uuid(2), uri: "jpeg" }];
+	const got = await fetchPictures(todo, dir, { fetchImpl: async (uri) => answer(uri === "webp" ? webp : jpeg), concurrency: 1, log: () => {} });
+	assert.equal(got.fetched, 1);
+	assert.deepEqual(got.failed, [uuid(2)]);
+	assert.deepEqual(readFileSync(pictureFile(dir, uuid(1))), webp);
+});
+
+await test("self-test of the rows: the same pictures in another format pass, rows out of step are found", async () => {
+	const dir = join(tmp, "rows-selftest");
+	const cache = join(tmp, "rows-cache");
+	mkdirSync(cache, { recursive: true });
+	const ids = Array.from({ length: 50 }, (_, i) => uuid(i));
+	const described = ids.map(() => { const d = {}; for (const n of DESCRIPTORS) { d[n] = new Float32Array(DESCRIPTOR_DIMS[n]); for (let k = 0; k < d[n].length; k++) d[n][k] = (rnd() - 0.5) * 2 * FIXED_M[n] * 0.6; } return d; });
+	writeBase(dir, ids.map((id, i) => rowOf(id, described[i], FIXED_M)));
+	for (const id of ids) writeFileSync(pictureFile(cache, id), "x");
+	const pictures = ids.map((illustration) => ({ illustration, uri: "unused" }));
+	// `move` changes one value in `every` by one 4-bit step, as another format of the same picture does (one in ten, measured)
+	const move = (d, m, every) => Object.fromEntries(DESCRIPTORS.map((n) => [n, Float32Array.from(d[n], (v, k) => (k % every === 0 ? v + (2 * m[n]) / 15 : v))]));
+	const run = (give) => selfTest({ out: dir, cache, pictures, sample: 30, describePictures: (list) => ({ described: new Map(list.map((p) => [p.illustration, give(ids.indexOf(p.illustration))])) }), m: FIXED_M, fetchPictures: null, log: () => {} });
+	const exact = await run((i) => described[i]);
+	assert.deepEqual([exact.same, exact.exact, exact.different, exact.widest], [30, 30, 0, 0]);
+	const otherFormat = await run((i) => move(described[i], FIXED_M, 10));
+	assert.equal(otherFormat.different, 0);
+	assert.equal(otherFormat.exact, 0);
+	assert.ok(otherFormat.widest > 0.05 && otherFormat.widest <= SAME_PICTURE_GAP, String(otherFormat.widest));
+	const drifted = await run((i) => move(described[i], FIXED_M, 2)); // half of the values: more than a format does
+	assert.equal(drifted.different, 30);
+	const outOfStep = await run((i) => described[(i + 1) % ids.length]);
+	assert.equal(outOfStep.different, 30);
 });
 
 rmSync(tmp, { recursive: true, force: true });

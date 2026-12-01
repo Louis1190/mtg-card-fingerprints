@@ -1,13 +1,15 @@
-// The "small" pictures (146 x 204 JPEG) from Scryfall's image CDN into a cache folder, 8 at a time, resumable (a picture already there is not fetched again). The CDN has no rate limit, but a 429 is
+// The "thumb" pictures (146 x 204 WebP) from Scryfall's image CDN into a cache folder, 8 at a time, resumable (a picture already there is not fetched again). The CDN has no rate limit, but a 429 is
 // still obeyed (a pause of 35 s). A picture that cannot be had is counted and left out, never replaced by zeros.
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { USER_AGENT } from "./bulk.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const JPEG_MAGIC = [0xff, 0xd8, 0xff];
+/** A WebP file starts "RIFF", four bytes of length, "WEBP". */
+const isWebp = (b) => b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WEBP";
 
-export const pictureFile = (cacheDir, illustration) => join(cacheDir, illustration + ".jpg");
+// No format in the name: Pillow reads a picture by its content, and a rehearsal links the older JPEG pictures under the same names (link-kit-cache.mjs).
+export const pictureFile = (cacheDir, illustration) => join(cacheDir, illustration + ".pic");
 
 /** Fetches every picture of `todo` ([{illustration, uri}]) that is not in `cacheDir`; returns { fetched, cached, failed: [illustration] }. */
 export async function fetchPictures(todo, cacheDir, { fetchImpl = fetch, concurrency = 8, log = console.log } = {}) {
@@ -33,7 +35,7 @@ export async function fetchPictures(todo, cacheDir, { fetchImpl = fetch, concurr
 					}
 					if (!res.ok) throw new Error(String(res.status));
 					const buf = Buffer.from(await res.arrayBuffer());
-					if (buf.length < 500 || !JPEG_MAGIC.every((b, i) => buf[i] === b)) throw new Error("not a JPEG");
+					if (buf.length < 500 || !isWebp(buf)) throw new Error("not a WebP");
 					writeFileSync(file + ".part", buf);
 					renameSync(file + ".part", file);
 					out.fetched++;

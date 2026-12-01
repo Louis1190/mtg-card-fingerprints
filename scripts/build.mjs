@@ -116,7 +116,7 @@ try {
 	if (sample > 0) {
 		const { selfTest } = await import("./lib/selftest-rows.mjs");
 		const res = await selfTest({ out, cache, pictures, sample, describePictures, m, fetchPictures, log });
-		log(`self-test: ${res.same} of ${res.checked} sampled rows are exactly what their picture gives (${res.refetched} pictures fetched again), ${res.different} differ`);
+		log(`self-test: ${res.same} of ${res.checked} sampled rows are what their picture gives (${res.exact} exactly, the farthest ${res.widest.toFixed(3)} step away; ${res.refetched} pictures fetched again), ${res.different} differ`);
 		if (res.checked >= 20 && res.different / res.checked > 0.02) throw new Error(`self-test: ${res.different} of ${res.checked} sampled rows differ from their picture`);
 	}
 	// `changed` is what the workflow publishes on: something was added, or a shard's content is not what the previous base held

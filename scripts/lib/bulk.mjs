@@ -15,7 +15,8 @@ export const ACCEPT = "application/json;q=0.9,*/*;q=0.8";
  */
 export const EXCLUDED_LAYOUTS = new Set(["emblem", "art_series", "scheme", "planar", "phenomenon", "vanguard", "host", "augment"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const SMALL_PICTURE = /^https:\/\/cards\.scryfall\.io\/small\/[a-z0-9/_.-]+\.jpg(\?\d+)?$/;
+// The 146 x 204 picture, WebP since 2026-11-30: Scryfall removes the JPEG one ("small") after 2027-01-01. Rows made from either describe a card alike (selftest-rows.mjs, SAME_PICTURE_GAP).
+const THUMB_PICTURE = /^https:\/\/cards\.scryfall\.io\/thumb\/[a-z0-9/_.-]+\.webp(\?\d+)?$/;
 
 /** The bulk item of the "Unique Artwork" file: { name, updated_at, uri } (the uri is the jsonl.gz one). */
 export async function fetchBulkItem(fetchImpl = fetch) {
@@ -55,7 +56,7 @@ export async function listPictures(bulkFile) {
 			stats.excludedLayout++;
 			continue;
 		}
-		const faces = c.image_uris ? [{ uri: c.image_uris.small, illustration: c.illustration_id }] : (c.card_faces ?? []).filter((f) => f.image_uris).map((f) => ({ uri: f.image_uris.small, illustration: f.illustration_id ?? c.illustration_id }));
+		const faces = c.image_uris ? [{ uri: c.image_uris.thumb, illustration: c.illustration_id }] : (c.card_faces ?? []).filter((f) => f.image_uris).map((f) => ({ uri: f.image_uris.thumb, illustration: f.illustration_id ?? c.illustration_id }));
 		if (!faces.length || !faces[0].uri) {
 			stats.noPicture++;
 			continue;
@@ -65,7 +66,7 @@ export async function listPictures(bulkFile) {
 				stats.noIllustration++;
 				continue;
 			}
-			if (typeof f.uri !== "string" || !SMALL_PICTURE.test(f.uri)) {
+			if (typeof f.uri !== "string" || !THUMB_PICTURE.test(f.uri)) {
 				stats.badPicture++;
 				continue;
 			}

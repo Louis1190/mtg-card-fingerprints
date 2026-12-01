@@ -35,7 +35,7 @@ try {
 	};
 	const index = parseIndex(JSON.parse(readFileSync(join(dir, "index.json"), "utf8")));
 	const res = await selfTest({ out: dir, cache, pictures, sample: Number(opt("--selftest-rows", 200)), describePictures, m: index.m, fetchPictures, log: console.log });
-	console.log(`self-test: ${res.same} of ${res.checked} sampled rows are exactly what their picture gives, ${res.different} differ`);
+	console.log(`self-test: ${res.same} of ${res.checked} sampled rows are what their picture gives (${res.exact} exactly, the farthest ${res.widest.toFixed(3)} step away), ${res.different} differ`);
 	if (res.checked >= 20 && res.different / res.checked > 0.02) process.exit(1);
 } finally {
 	rmSync(work, { recursive: true, force: true });
